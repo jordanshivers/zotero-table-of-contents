@@ -2,7 +2,7 @@
   "manifest_version": 2,
   "name": "Zotero Table of Contents",
   "version": "1.3.0",
-  "description": "Build and edit a PDF's table of contents, with nested entries, from the reader's contents sidebar.",
+  "description": "Build and edit a PDF's table of contents from the reader's contents sidebar.",
   "author": "Jordan Shivers",
   "applications": {
     "zotero": {
