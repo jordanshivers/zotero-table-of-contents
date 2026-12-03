@@ -1,4 +1,4 @@
-/* global Zotero, Services, IOUtils, PathUtils, Cu */
+/* global Zotero, Services, IOUtils, PathUtils, Components */
 var TOC;
 async function startup({ id, rootURI }) {
   try {
@@ -108,16 +108,25 @@ async function startup({ id, rootURI }) {
         if (items.length === 1 && items[0].items.length > 1) items = items[0].items;
         this.expand(items, open, shown, byPosition);
         const view = reader._internalReader._primaryView;
-        view._onSetOutline(Cu.cloneInto(items, reader._iframeWindow));
+        view._onSetOutline(Components.utils.cloneInto(items, reader._iframeWindow));
       },
       // Fallback: reload the PDF and let Zotero read the contents again.
       async reload(reader, open, shown, byPosition) {
+        const before = reader._internalReader._state.outline;
         await reader.reload();
         const inner = reader._internalReader;
         const view = inner._primaryView;
         // The reloaded view inherits the cached outline; clear it to force a re-read.
+        // Early Zotero 7 marks it with _outlineLoaded instead.
         view._outline = null;
+        view._outlineLoaded = false;
         await view.setSidebarView('outline');
+        // Zotero 7 may still be loading the PDF; wait for the new contents.
+        for (let i = 0; i < 50; i++) {
+          const now = inner._state.outline;
+          if (now && now !== before) break;
+          await new Promise(resolve => setTimeout(resolve, 100));
+        }
         try {
           // Reopen entries that were open.
           const outline = inner._state.outline;

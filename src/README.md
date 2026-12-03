@@ -1,6 +1,6 @@
 # Zotero Table of Contents
 
-Build and edit a PDF's table of contents in Zotero. 
+Build and edit a PDF's table of contents in Zotero. Works with Zotero 7, 8, 9 and 10. 
 
 ## Install
 

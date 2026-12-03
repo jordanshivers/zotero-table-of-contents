@@ -27,22 +27,24 @@ test('bootstrap: current page, disk save, backups, permissions, sidebar edits, c
     calls.push('reload');
     const reloaded = await PDFLib.PDFDocument.load(await fs.readFile(file));
     // Mimics Zotero: cached outline, hidden lone parent, collapsed entries.
-    inner._primaryView = { _outline: inner._state.outline,
+    // Zotero 7 style: an _outlineLoaded flag, and contents that arrive after setSidebarView returns.
+    inner._primaryView = { _outline: legacy ? undefined : inner._state.outline, _outlineLoaded: legacy,
       _onSetOutline(outline) { inner._updateState({ outline }); },
       async setSidebarView(value) {
         assert.equal(value, 'outline');
-        if (this._outline) return;
+        if (legacy ? this._outlineLoaded : this._outline) return;
         calls.push('getOutline2');
         const convert = e => ({ title: e.title, items: e.children.map(convert),
           location: { position: { pageIndex: e.pageIndex } } });
         let outline = Outline.tree(reloaded).map(convert);
         if (outline.length === 1 && outline[0].items.length > 1) outline = outline[0].items;
+        if (legacy) { this._outlineLoaded = true; setTimeout(() => this._onSetOutline(outline), 300); return; }
         this._outline = outline;
         this._onSetOutline(outline);
       }
     };
   } };
-  let editable = true;
+  let editable = true, legacy = false, failClone = false;
   const item = { id: 1, key: 'TESTKEY1', libraryID: 1, isPDFAttachment: () => true,
     isEditable: () => editable, getFilePathAsync: async () => file,
     get attachmentModificationTime() { return Promise.resolve(Date.now()); }, saveTx: async () => calls.push('saveTx') };
@@ -59,7 +61,7 @@ test('bootstrap: current page, disk save, backups, permissions, sidebar edits, c
   let choice = 0; const asked = [];
   // Separate JS realms, as in Firefox.
   const context = vm.createContext({ console, setTimeout, clearTimeout,
-    Cu: { cloneInto: value => JSON.parse(JSON.stringify(value)) },
+    Components: { utils: { cloneInto: value => { if (failClone) throw new Error('clone failed'); return JSON.parse(JSON.stringify(value)); } } },
     IOUtils: io, PathUtils: path,
     Zotero: { initializationPromise: Promise.resolve(), DataDirectory: { dir },
       Items: { getAsync: async () => item }, Libraries: { get: () => ({ filesEditable: true }) },
@@ -176,6 +178,13 @@ test('bootstrap: current page, disk save, backups, permissions, sidebar edits, c
   await context.TOC.change(reader, { type:'move', direction:'up', targets:[row(1)] });
   assert.equal(sidebar(), 'Section 1 Section 2');
   await context.TOC.change(reader, { type:'move', direction:'outdent', ...row(1) });
+  // If the in-place update fails, the reload fallback waits for Zotero 7's late contents.
+  legacy = true; failClone = true;
+  const lateTitle = inner._state.outline[0].title;
+  await context.TOC.change(reader, { type:'rename', title:'Late', ...row(0) });
+  assert.equal(inner._state.outline[0].title, 'Late');
+  await context.TOC.change(reader, { type:'rename', title:lateTitle, ...row(0) });
+  legacy = false; failClone = false;
   await context.TOC.change(reader, { type:'remove', ...row(0) });
   await context.TOC.change(reader, { type:'remove', ...row(0) });
   // With nothing saved, the PDF is reloaded so Zotero can detect headings again.

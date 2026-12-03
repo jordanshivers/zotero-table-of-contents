@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.3.0
+
+- Works with Zotero 7, 8 and 9 as well as 10.
+- Fix the sidebar updating in place after an edit: 1.2.0 always fell back to
+  reloading the PDF.
+
 ## 1.2.0
 
 - Save the headings Zotero detects into the PDF so they can be edited. Adding

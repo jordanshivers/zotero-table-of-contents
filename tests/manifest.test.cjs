@@ -11,7 +11,7 @@ test('manifest includes fields required by the Zotero 10 add-on loader', () => {
   for (const field of ['id', 'update_url', 'strict_max_version']) {
     assert.ok(app?.[field], `Missing applications.zotero.${field}`);
   }
-  assert.equal(app.strict_min_version, '10.0');
+  assert.equal(app.strict_min_version, '7.0');
   assert.equal(app.strict_max_version, '10.0.*');
   const url = new URL(app.update_url);
   // Zotero rejects non-HTTPS update URLs.
