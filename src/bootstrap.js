@@ -10,9 +10,14 @@ async function startup({ id, rootURI }) {
     }
     TOC = {
       id, scope, busy: new Set(), stopped: false, docs: new Map(),
-      report(error) {
+      dialogWindow(reader) {
+        // Zotero 11 updates _window when a tab moves between windows.
+        const win = reader._window;
+        return win && !win.closed ? win : Zotero.getMainWindow();
+      },
+      report(reader, error) {
         Zotero.logError(error);
-        Services.prompt.alert(Zotero.getMainWindow(), 'Zotero Table of Contents', error.message || String(error));
+        Services.prompt.alert(this.dialogWindow(reader), 'Zotero Table of Contents', error.message || String(error));
       },
       page(reader) {
         const inner = reader._internalReader;
@@ -45,7 +50,7 @@ async function startup({ id, rootURI }) {
           const detected = scope.TOCOutline.tree(pdf).length ? [] : this.seed(reader);
           if (operation.type === 'import' && !detected.length) throw new Error('There are no detected headings to save.');
           if (detected.length) {
-            const keep = this.askKeep(detected, operation);
+            const keep = this.askKeep(reader, detected, operation);
             if (keep === null) return [];
             if (keep) operation = { ...operation, seed: detected };
             else if (operation.where || operation.type !== 'add') return [];
@@ -151,8 +156,8 @@ async function startup({ id, rootURI }) {
         try { return convert(reader._internalReader._state.outline); } catch (e) { Zotero.logError(e); return []; }
       },
       // true: save the detected headings too; false: don't; null: cancel.
-      askKeep(detected, operation) {
-        const n = scope.TOCOutline.count(detected), prompt = Services.prompt, win = Zotero.getMainWindow();
+      askKeep(reader, detected, operation) {
+        const n = scope.TOCOutline.count(detected), prompt = Services.prompt, win = this.dialogWindow(reader);
         const these = n === 1 ? 'This heading was' : `These ${n} headings were`;
         const about = `${these} detected by Zotero and ${n === 1 ? 'is' : 'are'} not saved in the PDF.`;
         if (operation.type === 'import') return true;
@@ -186,7 +191,7 @@ async function startup({ id, rootURI }) {
       viewMenu({ reader, append }) {
         if (this.stopped || reader.type !== 'pdf') return;
         const picked = this.selection(reader);
-        if (picked) append({ label: 'Add outline item', onCommand: () => this.run(() => this.change(reader, { type: 'add', ...picked })) });
+        if (picked) append({ label: 'Add outline item', onCommand: () => this.run(reader, () => this.change(reader, { type: 'add', ...picked })) });
       },
       // Keyed by position, or by titles when positions will change.
       expanded(outline, byPosition) {
@@ -270,7 +275,7 @@ async function startup({ id, rootURI }) {
           ['Move out one level', move('outdent')],
           null,
           [`Delete ${entries.length} entries…`, async () => {
-            if (Services.prompt.confirm(Zotero.getMainWindow(), 'Delete TOC entries',
+            if (Services.prompt.confirm(this.dialogWindow(reader), 'Delete TOC entries',
               `Remove these ${entries.length} entries and their sub-entries from this PDF’s contents?`)) await this.change(reader, { type: 'remove', targets });
           }]
         ];
@@ -278,17 +283,17 @@ async function startup({ id, rootURI }) {
       currentPage(reader) {
         try { return this.page(reader); } catch (e) { return null; }
       },
-      askTitle(heading, label, initial = '') {
+      askTitle(reader, heading, label, initial = '') {
         const value = { value: initial };
-        return Services.prompt.prompt(Zotero.getMainWindow(), heading, label, value, null, {}) ? value.value : null;
+        return Services.prompt.prompt(this.dialogWindow(reader), heading, label, value, null, {}) ? value.value : null;
       },
       async add(reader, pageIndex = this.page(reader), placement = {}) {
-        const title = this.askTitle('Add table of contents entry', `Title for PDF page ${pageIndex + 1}:`);
+        const title = this.askTitle(reader, 'Add table of contents entry', `Title for PDF page ${pageIndex + 1}:`);
         if (title === null) return;
         await this.change(reader, { type: 'add', pageIndex, title, ...placement });
       },
-      async run(action) {
-        try { await action(); } catch (e) { this.report(e); }
+      async run(reader, action) {
+        try { await action(); } catch (e) { this.report(reader, e); }
       },
       closeMenu(doc) {
         const menu = doc.getElementById('zotero-toc-menu');
@@ -316,7 +321,7 @@ async function startup({ id, rootURI }) {
         const title = String(entry.item.title || '');
         return [
           ['Rename…', async () => {
-            const value = this.askTitle('Rename TOC entry', 'Title:', title);
+            const value = this.askTitle(reader, 'Rename TOC entry', 'Title:', title);
             if (value !== null && value.trim() !== title) await this.change(reader, { type: 'rename', title: value, ...here });
           }],
           forPage && [`Point to current page (${forPage})`, () => this.change(reader, { type: 'retarget', pageIndex: page, ...here })],
@@ -331,7 +336,7 @@ async function startup({ id, rootURI }) {
           null,
           ['Delete…', async () => {
             const extra = descendants ? ` and its ${descendants} sub-${descendants === 1 ? 'entry' : 'entries'}` : '';
-            if (Services.prompt.confirm(Zotero.getMainWindow(), 'Delete TOC entry',
+            if (Services.prompt.confirm(this.dialogWindow(reader), 'Delete TOC entry',
               `Remove “${title}”${extra} from this PDF’s contents?`)) await this.change(reader, { type: 'remove', ...here });
           }],
           null,
@@ -367,7 +372,7 @@ async function startup({ id, rootURI }) {
             b.addEventListener('mouseleave', () => highlight(false));
             b.addEventListener('focus', () => highlight(true));
             b.addEventListener('blur', () => highlight(false));
-            b.addEventListener('click', async () => { this.closeMenu(doc); await this.run(action); this.paint(reader, doc); });
+            b.addEventListener('click', async () => { this.closeMenu(doc); await this.run(reader, action); this.paint(reader, doc); });
           }
           menu.append(b);
         }
@@ -494,7 +499,7 @@ async function startup({ id, rootURI }) {
             if (this.closed(doc)) { this.docs.delete(doc); return; }
             if (!this.buttonFailed) {
               this.buttonFailed = true;
-              this.report(new Error('Zotero Table of Contents could not add its button to the contents sidebar: ' + (e.message || e)));
+              this.report(reader, new Error('Zotero Table of Contents could not add its button to the contents sidebar: ' + (e.message || e)));
             }
             return;
           }
@@ -526,7 +531,7 @@ async function startup({ id, rootURI }) {
         b.title = 'Add a table of contents entry for the page you are reading. Right-click an entry to rename, move, nest, or delete it. ' +
           (Zotero.isMac ? 'Cmd' : 'Ctrl') + '-click or Shift-click to select several.';
         b.style.cssText = 'display:block;width:100%;font:inherit;font-size:12px;padding:4px 7px;border:1px solid GrayText;border-radius:4px;background:ButtonFace;color:ButtonText;cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;';
-        b.addEventListener('click', () => this.run(() => this.add(reader)));
+        b.addEventListener('click', () => this.run(reader, () => this.add(reader)));
         bar.append(b);
         return bar;
       },

@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.3.1
+
+- Support Zotero 11 while retaining compatibility with Zotero 7 through 10.
+- Show dialogs in the window containing the PDF, even after moving its tab.
+
 ## 1.3.0
 
 - Works with Zotero 7, 8 and 9 as well as 10.

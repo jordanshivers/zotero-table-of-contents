@@ -56,6 +56,7 @@ test('bootstrap: current page, disk save, backups, permissions, sidebar edits, c
       if (options.tmpPath) await fs.rename(options.tmpPath, p);
     }
   };
+  const mainWindow = {}, firstWindow = {}, secondWindow = {};
   const handlers = {};
   // Answers for the next prompts.
   let choice = 0; const asked = [];
@@ -65,11 +66,12 @@ test('bootstrap: current page, disk save, backups, permissions, sidebar edits, c
     IOUtils: io, PathUtils: path,
     Zotero: { initializationPromise: Promise.resolve(), DataDirectory: { dir },
       Items: { getAsync: async () => item }, Libraries: { get: () => ({ filesEditable: true }) },
-      getMainWindow: () => null,
+      getMainWindow: () => mainWindow,
       Reader: { _readers: [reader], registerEventListener: (t,h) => { handlers[t]=h; },
         unregisterEventListener: (t,h) => { assert.equal(h,handlers[t]); calls.push('unregister ' + t); } }, logError: e=>{throw e;} },
     Services: { prompt: { BUTTON_POS_0: 1, BUTTON_POS_1: 256, BUTTON_POS_2: 65536, BUTTON_TITLE_IS_STRING: 127, BUTTON_TITLE_CANCEL: 2,
-        confirmEx: (w, t, message) => { asked.push(message); return choice; }, confirm: (w, t, message) => { asked.push(message); return choice === 0; } },
+        prompt: w => { asked.push(w); return false; },
+        confirmEx: (w, t, message) => { assert.equal(w, secondWindow); asked.push(message); return choice; }, confirm: (w, t, message) => { asked.push(message); return choice === 0; } },
       scriptloader: { loadSubScriptWithOptions: (p, options) => {
       assert.equal(options.ignoreCache, true);
       vm.runInNewContext(syncFS.readFileSync(p,'utf8'), options.target, { filename: p });
@@ -77,6 +79,13 @@ test('bootstrap: current page, disk save, backups, permissions, sidebar edits, c
   });
   vm.runInContext(syncFS.readFileSync(path.join(__dirname,'../src/bootstrap.js'),'utf8'), context);
   await context.startup({ id: 'test', rootURI: path.resolve(__dirname, '../src') + '/' });
+  // A reader can move between windows without being recreated.
+  for (const [win, expected] of [[undefined, mainWindow], [{ closed: true }, mainWindow],
+    [firstWindow, firstWindow], [secondWindow, secondWindow]]) {
+    reader._window = win;
+    await context.TOC.add(reader);
+    assert.equal(asked.pop(), expected);
+  }
   const foreignBytes = await io.read(file);
   assert.equal(foreignBytes instanceof context.TOC.scope.Uint8Array, false);
   // Foreign bytes must fail to load directly.
